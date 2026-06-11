@@ -653,6 +653,24 @@ select.input-control {
   transition: none !important;
 }
 
+/* Page scaling override for normal webpage imports */
+.stage-wrapper:has(.normal-web-page) {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  transform: none !important; /* Cancel 16:9 scale mapping for web page mode */
+  box-shadow: none !important;
+}
+
+.stage-wrapper .slide.normal-web-page {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 100% !important;
+  position: relative !important;
+  overflow-y: auto !important; /* Free vertical scrolling */
+  box-shadow: none !important;
+}
+
 .thumbnail-preview .slide {
   opacity: 1 !important;
   pointer-events: none !important;
@@ -664,8 +682,148 @@ select.input-control {
   transition: none !important;
 }
 
+/* Page scaling override for normal webpage in sidebar thumbnail */
+.thumbnail-container:has(.normal-web-page) .thumbnail-preview {
+  width: 100% !important;
+  height: 100% !important;
+  transform: scale(0.15) !important; /* Fixed preview scale */
+  transform-origin: top left;
+}
+
+.thumbnail-container:has(.normal-web-page) .normal-web-page {
+  width: 100% !important;
+  height: 100% !important;
+  overflow: hidden !important;
+}
+
 /* Prevent FontAwesome or layouts from causing unexpected scrollbars in slide outline */
 .thumbnail-preview * {
   pointer-events: none !important;
 }
+
+/* ==========================================
+   Productization UI - Context Menu & Floating Bar
+   ========================================== */
+
+/* Custom Context Menu styling */
+.context-menu {
+  position: fixed;
+  background: rgba(15, 20, 35, 0.92);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  min-width: 160px;
+  padding: 6px 0;
+  z-index: 9999;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 1px rgba(255,255,255,0.2) inset;
+  font-family: inherit;
+  animation: scaleIn 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.1s ease;
+}
+
+.context-menu-item:hover {
+  background: linear-gradient(90deg, var(--accent-orange-glow) 0%, rgba(234, 88, 12, 0.1) 100%);
+  color: var(--text-primary);
+}
+
+.context-menu-item i {
+  font-size: 14px;
+  width: 16px;
+  text-align: center;
+}
+
+.context-menu-item.danger:hover {
+  background: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+}
+
+.context-menu-divider {
+  height: 1px;
+  background: var(--border-light);
+  margin: 6px 0;
+}
+
+/* Floating Formatting Toolbar for Text Editing */
+.floating-text-toolbar {
+  position: absolute;
+  background: rgba(11, 15, 28, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  padding: 4px 6px;
+  gap: 4px;
+  z-index: 10000;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  transform: translate(-50%, -100%) translateY(-10px);
+  animation: scaleIn 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: auto;
+}
+
+.floating-bar-btn {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+  font-size: 12px;
+}
+
+.floating-bar-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+.floating-bar-btn.active {
+  background: var(--accent-orange);
+  color: white;
+}
+
+.floating-bar-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--border-light);
+  margin: 0 4px;
+}
+
+.floating-bar-select {
+  background: var(--bg-main);
+  border: 1px solid var(--border-light);
+  color: var(--text-primary);
+  font-size: 11px;
+  border-radius: 3px;
+  padding: 2px 4px;
+  outline: none;
+  cursor: pointer;
+}
+
+.floating-bar-color {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border-light);
+  border-radius: 3px;
+  cursor: pointer;
+  background: none;
+}
+
 

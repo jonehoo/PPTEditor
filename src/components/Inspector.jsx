@@ -1,11 +1,13 @@
 import React, { useRef, useState, useEffect } from 'react';
+import { uploadImage } from '../utils/api.js';
 
 export default function Inspector({
   selectedElement,
   slide,
   onUpdateSlideContent,
   onUpdateSlideData,
-  onOpenIconPicker
+  onOpenIconPicker,
+  pptFilePath
 }) {
   const fileInputRef = useRef(null);
   const [styles, setStyles] = useState({});
@@ -41,7 +43,7 @@ export default function Inspector({
       setStyles({});
       setElementTag('');
     }
-  }, [selectedElement, slide.content]);
+  }, [selectedElement, slide?.content]);
 
   // Utility to convert rgb(a) color to hex
   function rgbToHex(rgb) {
@@ -99,16 +101,8 @@ export default function Inspector({
       const base64Data = event.target?.result;
       if (!base64Data) return;
 
-      // Upload base64 image to backend uploads API
-      fetch('/api/upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageName: file.name,
-          base64Data: base64Data
-        })
-      })
-      .then(res => res.json())
+      // Upload base64 image to backend uploads API using bridge
+      uploadImage(pptFilePath, file.name, base64Data)
       .then(data => {
         if (data.success) {
           if (selectedElement && selectedElement.tagName === 'IMG') {
@@ -227,9 +221,10 @@ export default function Inspector({
   };
 
   const handleSlideFooterChange = (footerIndex, newText) => {
+    if (!slide) return;
     // Reconstruct footer by editing the inner DOM of slide
     const slideDom = document.createElement('div');
-    slideDom.innerHTML = slide.content;
+    slideDom.innerHTML = slide.content || '';
     const footer = slideDom.querySelector('.slide-footer');
     if (footer) {
       const spans = footer.querySelectorAll('span');
@@ -242,8 +237,9 @@ export default function Inspector({
 
   // Read current slide footer texts
   const getSlideFooterText = (footerIndex) => {
+    if (!slide) return '';
     const temp = document.createElement('div');
-    temp.innerHTML = slide.content;
+    temp.innerHTML = slide.content || '';
     const spans = temp.querySelectorAll('.slide-footer span');
     return spans.length > footerIndex ? spans[footerIndex].innerText : '';
   };
@@ -452,79 +448,81 @@ export default function Inspector({
       ) : (
         <>
           {/* Slide Inspector */}
-          <div className="inspector-section">
-            <div className="inspector-section-title">
-              <i className="fa-solid fa-file-powerpoint"></i> 幻灯片页面设置
-            </div>
+          {slide && (
+            <div className="inspector-section">
+              <div className="inspector-section-title">
+                <i className="fa-solid fa-file-powerpoint"></i> 页面设置
+              </div>
 
-            {/* Slide Template Type switcher */}
-            <div className="input-group">
-              <span className="input-label">页面排版风格 (Classes)</span>
-              <select 
-                className="input-control"
-                value={slide.classes}
-                onChange={e => handleSlideClassChange(e.target.value)}
-              >
-                <option value="slide">标准页面风格 (白底橘蓝)</option>
-                <option value="slide cover-slide">封面风格 (深蓝渐变)</option>
-                <option value="slide section-slide">过渡风格 (纯深蓝背景)</option>
-              </select>
-            </div>
+              {/* Slide Template Type switcher */}
+              <div className="input-group">
+                <span className="input-label">页面排版风格 (Classes)</span>
+                <select 
+                  className="input-control"
+                  value={slide.classes || ''}
+                  onChange={e => handleSlideClassChange(e.target.value)}
+                >
+                  <option value="slide">标准页面风格 (白底橘蓝)</option>
+                  <option value="slide cover-slide">封面风格 (深蓝渐变)</option>
+                  <option value="slide section-slide">过渡风格 (纯深蓝背景)</option>
+                </select>
+              </div>
 
-            {/* Custom backgrounds & gradients */}
-            <div className="input-group">
-              <span className="input-label">自定义页面背景</span>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '8px' }}>
-                <button className="btn" style={{ fontSize: '11px', padding: '6px' }} onClick={() => setSlideBgGradient('linear-gradient(135deg, #00204A 0%, #001025 100%)')}>
-                  深蓝渐变
-                </button>
-                <button className="btn" style={{ fontSize: '11px', padding: '6px' }} onClick={() => setSlideBgGradient('linear-gradient(135deg, #0f172a 0%, #1e293b 100%)')}>
-                  纯暗渐变
-                </button>
-                <button className="btn" style={{ fontSize: '11px', padding: '6px' }} onClick={() => setSlideBgGradient('#FFFFFF')}>
-                  纯白背景
-                </button>
-                <button className="btn" style={{ fontSize: '11px', padding: '6px' }} onClick={handleClearSlideBackground}>
-                  默认主题色
+              {/* Custom backgrounds & gradients */}
+              <div className="input-group">
+                <span className="input-label">自定义页面背景</span>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '8px' }}>
+                  <button className="btn" style={{ fontSize: '11px', padding: '6px' }} onClick={() => setSlideBgGradient('linear-gradient(135deg, #00204A 0%, #001025 100%)')}>
+                    深蓝渐变
+                  </button>
+                  <button className="btn" style={{ fontSize: '11px', padding: '6px' }} onClick={() => setSlideBgGradient('linear-gradient(135deg, #0f172a 0%, #1e293b 100%)')}>
+                    纯暗渐变
+                  </button>
+                  <button className="btn" style={{ fontSize: '11px', padding: '6px' }} onClick={() => setSlideBgGradient('#FFFFFF')}>
+                    纯白背景
+                  </button>
+                  <button className="btn" style={{ fontSize: '11px', padding: '6px' }} onClick={handleClearSlideBackground}>
+                    默认主题色
+                  </button>
+                </div>
+                <button 
+                  className="btn btn-cyan" 
+                  style={{ width: '100%', fontSize: '12px' }}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <i className="fa-solid fa-image"></i> 设置背景底图
                 </button>
               </div>
-              <button 
-                className="btn btn-cyan" 
-                style={{ width: '100%', fontSize: '12px' }}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <i className="fa-solid fa-image"></i> 设置背景底图
-              </button>
-            </div>
 
-            {/* Footer editing */}
-            {slide.content.includes('slide-footer') && (
-              <div style={{ marginTop: '20px', paddingTop: '15px', borderTop: '1px solid var(--border-light)' }}>
-                <span className="input-label" style={{ fontWeight: '700', color: 'var(--text-secondary)' }}>
-                  页脚修饰内容
-                </span>
-                
-                <div className="input-group">
-                  <span className="input-label">左侧署名</span>
-                  <input 
-                    type="text" 
-                    className="input-control"
-                    value={getSlideFooterText(0)}
-                    onChange={e => handleSlideFooterChange(0, e.target.value)}
-                  />
+              {/* Footer editing */}
+              {slide.content && slide.content.includes('slide-footer') && (
+                <div style={{ marginTop: '20px', paddingTop: '15px', borderTop: '1px solid var(--border-light)' }}>
+                  <span className="input-label" style={{ fontWeight: '700', color: 'var(--text-secondary)' }}>
+                    页脚修饰内容
+                  </span>
+                  
+                  <div className="input-group">
+                    <span className="input-label">左侧署名</span>
+                    <input 
+                      type="text" 
+                      className="input-control"
+                      value={getSlideFooterText(0)}
+                      onChange={e => handleSlideFooterChange(0, e.target.value)}
+                    />
+                  </div>
+                  <div className="input-group">
+                    <span className="input-label">右侧页码</span>
+                    <input 
+                      type="text" 
+                      className="input-control"
+                      value={getSlideFooterText(1)}
+                      onChange={e => handleSlideFooterChange(1, e.target.value)}
+                    />
+                  </div>
                 </div>
-                <div className="input-group">
-                  <span className="input-label">右侧页码</span>
-                  <input 
-                    type="text" 
-                    className="input-control"
-                    value={getSlideFooterText(1)}
-                    onChange={e => handleSlideFooterChange(1, e.target.value)}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </>
       )}
     </div>

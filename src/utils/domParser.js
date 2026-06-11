@@ -22,23 +22,44 @@ export function parsePPT(htmlString) {
   // 3. Extract Styles
   const styles = doc.querySelector('style')?.innerHTML || '';
 
-  // 4. Extract Slides
+  // 4. Extract Slides (or regular page body)
   const slides = [];
   const slideElements = doc.querySelectorAll('.slide');
-  slideElements.forEach((el, index) => {
-    // Clone and remove the 'active' class for standard storage
-    const clone = el.cloneNode(true);
-    clone.classList.remove('active');
-    
-    slides.push({
-      id: `slide_${Date.now()}_${index}_${Math.random().toString(36).substr(2, 5)}`,
-      classes: clone.className || 'slide',
-      content: clone.innerHTML,
-      styleAttr: clone.getAttribute('style') || ''
+  
+  if (slideElements.length > 0) {
+    // Standard PPT mode
+    slideElements.forEach((el, index) => {
+      const clone = el.cloneNode(true);
+      clone.classList.remove('active');
+      
+      slides.push({
+        id: `slide_${Date.now()}_${index}_${Math.random().toString(36).substr(2, 5)}`,
+        classes: clone.className || 'slide',
+        content: clone.innerHTML,
+        styleAttr: clone.getAttribute('style') || ''
+      });
     });
-  });
+  } else {
+    // Normal HTML compatibility mode
+    // We package the entire body as a single editable slide with normal page indicators
+    const bodyClone = doc.body.cloneNode(true);
+    
+    // Remove controls and scripts from bodyClone to avoid editing them
+    const extControls = bodyClone.querySelector('.controls');
+    if (extControls) extControls.remove();
+    
+    const bodyScripts = bodyClone.querySelectorAll('script');
+    bodyScripts.forEach(s => s.remove());
 
-  // 5. Extract Controls (if any, to preserve structure)
+    slides.push({
+      id: `page_${Date.now()}`,
+      classes: 'slide normal-web-page', // Marked as a normal web page
+      content: bodyClone.innerHTML,
+      styleAttr: bodyClone.getAttribute('style') || 'background-color: #FFFFFF; color: #333333; overflow: auto; padding: 40px;'
+    });
+  }
+
+  // 5. Extract Controls
   const controlsEl = doc.querySelector('.controls');
   const controls = controlsEl ? controlsEl.outerHTML : '';
 
@@ -66,6 +87,31 @@ export function parsePPT(htmlString) {
  * @returns {string} The full HTML document string.
  */
 export function serializePPT({ title, head, styles, slides, controls, scripts }) {
+  // Check if we are saving a normal webpage compatibility mode file
+  const isNormalWebpage = slides.length === 1 && slides[0].classes.includes('normal-web-page');
+
+  if (isNormalWebpage) {
+    // For normal web page, unwrap it back into body contents (no slide wrapper divs)
+    return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>${title}</title>
+    ${head}
+    
+    <style>
+${styles}
+    </style>
+</head>
+<body${slides[0].styleAttr ? ` style="${slides[0].styleAttr}"` : ''}>
+
+${slides[0].content}
+
+</body>
+</html>`;
+  }
+
   // Reconstruct slides HTML. The first slide gets the 'active' class.
   const slidesHTML = slides.map((slide, index) => {
     const activeClass = index === 0 ? ' active' : '';

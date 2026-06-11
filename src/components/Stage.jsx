@@ -14,16 +14,16 @@ export default function Stage({
 
   // Mount slide content and re-sync selection outline
   useEffect(() => {
-    if (slideRef.current) {
-      slideRef.current.innerHTML = slide.content;
+    if (slideRef.current && slide) {
+      slideRef.current.innerHTML = slide.content || '';
       setRect(null);
     }
-  }, [slide.id, slide.content]);
+  }, [slide?.id, slide?.content]);
 
   // Update bounding box rect when selection changes or on slide layout updates
   useEffect(() => {
     updateSelectionRect();
-  }, [selectedElement, scale, slide.content]);
+  }, [selectedElement, scale, slide?.content]);
 
   const updateSelectionRect = () => {
     if (!selectedElement || !slideRef.current) {
@@ -296,6 +296,131 @@ export default function Stage({
     document.addEventListener('mouseup', handleMouseUp);
   };
 
+  // Right-click Context Menu State
+  const [contextMenu, setContextMenu] = useState(null);
+  // Floating Text Toolbar State
+  const [textToolbar, setTextToolbar] = useState(null);
+
+  // Monitor Text Selection
+  useEffect(() => {
+    const handleSelectionChange = () => {
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+        setTextToolbar(null);
+        return;
+      }
+
+      // Check if selected element is editable
+      let node = selection.anchorNode;
+      if (node && node.nodeType === 3) {
+        node = node.parentNode;
+      }
+      
+      if (!node || !node.closest || !node.closest('[contenteditable="true"]')) {
+        setTextToolbar(null);
+        return;
+      }
+
+      // Calculate selection coordinates to place the toolbar
+      try {
+        const range = selection.getRangeAt(0);
+        const clientRects = range.getClientRects();
+        if (clientRects.length > 0) {
+          const rect = clientRects[0];
+          const workspaceEl = document.querySelector('.workspace');
+          if (workspaceEl) {
+            const workspaceRect = workspaceEl.getBoundingClientRect();
+            // Positioning relative to workspace container
+            setTextToolbar({
+              left: rect.left + rect.width / 2 - workspaceRect.left,
+              top: rect.top - workspaceRect.top,
+            });
+          }
+        }
+      } catch (err) {
+        console.error('Failed to locate selection:', err);
+      }
+    };
+
+    document.addEventListener('selectionchange', handleSelectionChange);
+    return () => document.removeEventListener('selectionchange', handleSelectionChange);
+  }, []);
+
+  // Hide context menu on global click
+  useEffect(() => {
+    const handleGlobalClick = () => {
+      if (contextMenu) setContextMenu(null);
+    };
+    window.addEventListener('click', handleGlobalClick);
+    return () => window.removeEventListener('click', handleGlobalClick);
+  }, [contextMenu]);
+
+  // Context Menu Actions
+  const handleContextMenu = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const target = getEditableTarget(e.target);
+    onSelectElement(target === slideRef.current ? null : target);
+
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      target: target === slideRef.current ? null : target
+    });
+  };
+
+  const executeCommand = (command, value = null) => {
+    document.execCommand(command, false, value);
+    saveSlideContent();
+  };
+
+  const handleContextAction = (action) => {
+    if (!selectedElement) return;
+
+    if (action === 'delete') {
+      selectedElement.remove();
+      onSelectElement(null);
+      saveSlideContent();
+    } else if (action === 'absolute') {
+      ensureElementIsAbsolute(selectedElement);
+      saveSlideContent();
+    } else if (action === 'bring_to_front') {
+      selectedElement.style.zIndex = '999';
+      saveSlideContent();
+    } else if (action === 'send_to_back') {
+      selectedElement.style.zIndex = '1';
+      saveSlideContent();
+    } else if (action === 'move_up') {
+      const currentZ = parseInt(selectedElement.style.zIndex) || 10;
+      selectedElement.style.zIndex = (currentZ + 1).toString();
+      saveSlideContent();
+    } else if (action === 'move_down') {
+      const currentZ = parseInt(selectedElement.style.zIndex) || 10;
+      selectedElement.style.zIndex = Math.max(1, currentZ - 1).toString();
+      saveSlideContent();
+    } else if (action === 'align_left') {
+      ensureElementIsAbsolute(selectedElement);
+      selectedElement.style.left = '40px';
+      updateSelectionRect();
+      saveSlideContent();
+    } else if (action === 'align_center') {
+      ensureElementIsAbsolute(selectedElement);
+      const width = selectedElement.offsetWidth || 300;
+      selectedElement.style.left = `${640 - width / 2}px`;
+      updateSelectionRect();
+      saveSlideContent();
+    } else if (action === 'align_right') {
+      ensureElementIsAbsolute(selectedElement);
+      const width = selectedElement.offsetWidth || 300;
+      selectedElement.style.left = `${1240 - width}px`;
+      updateSelectionRect();
+      saveSlideContent();
+    }
+
+    setContextMenu(null);
+  };
+
   // Keyboard controls (e.g. Delete key to remove element, Arrow keys to nudge)
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -330,22 +455,72 @@ export default function Stage({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [selectedElement, rect, isEditingText]);
 
+  // Support Ctrl + mouse wheel zoom
+  useEffect(() => {
+    const workspaceEl = document.querySelector('.workspace');
+    if (!workspaceEl) return;
+
+    const handleWheel = (e) => {
+      // Check if Ctrl key is pressed
+      if (e.ctrlKey) {
+        e.preventDefault();
+        e.stopPropagation();
+
+        const zoomFactor = 0.05;
+        let nextScale = scale;
+        if (e.deltaY < 0) {
+          // Zoom In
+          nextScale = Math.min(3.0, scale + zoomFactor);
+        } else {
+          // Zoom Out
+          nextScale = Math.max(0.15, scale - zoomFactor);
+        }
+
+        // We need to trigger dynamic scaling back to parent App
+        // Since we don't have setScale prop directly, we'll implement a custom event or check if we can pass setScale.
+        // Let's call a custom window event to notify App, or we can check if App component listens.
+        // To be extremely clean and robust, we can dispatch a custom event:
+        const event = new CustomEvent('ppt-editor-zoom', { detail: { scale: nextScale } });
+        window.dispatchEvent(event);
+      }
+    };
+
+    workspaceEl.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      workspaceEl.removeEventListener('wheel', handleWheel);
+    };
+  }, [scale]);
+
+  const handleResetZoom = () => {
+    // Dispatch auto-fit event or custom reset zoom event
+    const event = new CustomEvent('ppt-editor-zoom-fit');
+    window.dispatchEvent(event);
+  };
+
   // Any selected element that is not the slide itself is selectable and editable
   const isSelectableElement = selectedElement && selectedElement !== slideRef.current;
   const isAbsoluteElement = selectedElement && 
     (window.getComputedStyle(selectedElement).position === 'absolute' || selectedElement.classList.contains('absolute-element'));
 
+  const isWebPage = slide?.classes?.includes('normal-web-page');
+
   return (
-    <div className="workspace">
+    <div className="workspace" onContextMenu={handleContextMenu}>
       {/* 16:9 Canvas Stage */}
       <div 
         className="stage-wrapper"
-        style={{ transform: `scale(${scale})` }}
+        style={isWebPage ? {} : { transform: `scale(${scale})` }}
       >
         <div 
           ref={slideRef}
-          className={slide.classes}
-          style={{
+          className={slide?.classes || 'slide'}
+          style={isWebPage ? {
+            width: '100%',
+            height: '100%',
+            position: 'relative',
+            opacity: 1,
+            pointerEvents: 'auto',
+          } : {
             width: '1280px',
             height: '720px',
             position: 'absolute',
@@ -415,14 +590,133 @@ export default function Stage({
         )}
       </div>
 
+      {/* Floating Formatting Toolbar */}
+      {textToolbar && (
+        <div 
+          className="floating-text-toolbar"
+          style={{
+            left: `${textToolbar.left}px`,
+            top: `${textToolbar.top}px`
+          }}
+          onMouseDown={(e) => e.preventDefault()} // Avoid losing editor focus
+        >
+          <button className="floating-bar-btn" onClick={() => executeCommand('bold')} title="加粗 (Ctrl+B)">
+            <i className="fa-solid fa-bold"></i>
+          </button>
+          <button className="floating-bar-btn" onClick={() => executeCommand('italic')} title="斜体 (Ctrl+I)">
+            <i className="fa-solid fa-italic"></i>
+          </button>
+          <button className="floating-bar-btn" onClick={() => executeCommand('underline')} title="下划线">
+            <i className="fa-solid fa-underline"></i>
+          </button>
+          
+          <div className="floating-bar-divider" />
+
+          {/* FontSize Selection */}
+          <select 
+            className="floating-bar-select" 
+            onChange={(e) => executeCommand('fontSize', e.target.value)} 
+            defaultValue="3"
+            title="选择字号大小"
+          >
+            <option value="1">小 (10px)</option>
+            <option value="2">中下 (13px)</option>
+            <option value="3">中等 (16px)</option>
+            <option value="4">中上 (18px)</option>
+            <option value="5">大 (24px)</option>
+            <option value="6">超大 (32px)</option>
+            <option value="7">极粗 (48px)</option>
+          </select>
+
+          <div className="floating-bar-divider" />
+
+          {/* Color Selection */}
+          <input 
+            type="color" 
+            className="floating-bar-color" 
+            onChange={(e) => executeCommand('foreColor', e.target.value)}
+            defaultValue="#ea580c"
+            title="选择文本颜色"
+          />
+        </div>
+      )}
+
+      {/* Right-click Context Menu */}
+      {contextMenu && (
+        <div 
+          className="context-menu"
+          style={{
+            left: `${contextMenu.x}px`,
+            top: `${contextMenu.y}px`
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {contextMenu.target ? (
+            <>
+              <div className="context-menu-item" onClick={() => handleContextAction('absolute')}>
+                <i className="fa-solid fa-vector-square"></i> 启用自由拖拽
+              </div>
+              <div className="context-menu-divider" />
+              <div className="context-menu-item" onClick={() => handleContextAction('bring_to_front')}>
+                <i className="fa-solid fa-layer-group"></i> 置于顶层
+              </div>
+              <div className="context-menu-item" onClick={() => handleContextAction('send_to_back')}>
+                <i className="fa-solid fa-layer-group fa-flip-vertical"></i> 置于底层
+              </div>
+              <div className="context-menu-item" onClick={() => handleContextAction('move_up')}>
+                <i className="fa-solid fa-angle-up"></i> 上移一层
+              </div>
+              <div className="context-menu-item" onClick={() => handleContextAction('move_down')}>
+                <i className="fa-solid fa-angle-down"></i> 下移一层
+              </div>
+              <div className="context-menu-divider" />
+              <div className="context-menu-item" onClick={() => handleContextAction('align_left')}>
+                <i className="fa-solid fa-align-left"></i> 左侧对齐
+              </div>
+              <div className="context-menu-item" onClick={() => handleContextAction('align_center')}>
+                <i className="fa-solid fa-align-center"></i> 居中对齐
+              </div>
+              <div className="context-menu-item" onClick={() => handleContextAction('align_right')}>
+                <i className="fa-solid fa-align-right"></i> 右侧对齐
+              </div>
+              <div className="context-menu-divider" />
+              <div className="context-menu-item danger" onClick={() => handleContextAction('delete')}>
+                <i className="fa-solid fa-trash-can"></i> 删除元素
+              </div>
+            </>
+          ) : (
+            <div style={{ padding: '8px 16px', fontSize: '11px', color: 'var(--text-muted)' }}>
+              未选中任何可编辑元素
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Workspace hints */}
       <div className="keyboard-hints">
-        <span><kbd>双击</kbd> 编辑文本/图标</span>
+        <span><kbd>Ctrl + 滚轮</kbd> 缩放舞台 ({Math.round(scale * 100)}%)</span>
+        <button 
+          onClick={handleResetZoom}
+          style={{
+            background: 'rgba(255,255,255,0.08)',
+            border: '1px solid rgba(255,255,255,0.12)',
+            color: 'white',
+            borderRadius: '4px',
+            padding: '1px 6px',
+            fontSize: '10px',
+            cursor: 'pointer',
+            marginLeft: '4px'
+          }}
+          title="重置画布比例，使其完美自适应窗口大小"
+        >
+          自适应
+        </button>
+        <span style={{ borderLeft: '1px solid #475569', paddingLeft: '12px' }}><kbd>右键</kbd> 菜单</span>
+        <span><kbd>双击</kbd> 编辑</span>
         {isSelectableElement && (
           <>
-            <span><kbd>拖拽“移动”标签</kbd> 移动</span>
-            <span><kbd>小圆点</kbd> 拉伸大小</span>
-            <span><kbd>←↑↓→</kbd> 微调</span>
+            <span><kbd>拖拽移动</kbd></span>
+            <span><kbd>小圆点</kbd> 拉伸</span>
             <span><kbd>Delete</kbd> 删除</span>
           </>
         )}
